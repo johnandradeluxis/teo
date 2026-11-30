@@ -105,7 +105,39 @@ function simulationView(){const sim=state.simulation;if(sim.status==='active')re
   return `${intro('RELATÓRIO DA SIMULAÇÃO','Convicções em desenvolvimento.','Avaliação interna do Teo. Este resultado não constitui aprovação oficial de concílio.')}<div class="panel"><div class="row between"><span class="metric">${avg===null?'-':avg.toFixed(1)}<small> / 10</small></span>${badge(graded.length<sim.questionIds.length?'Avaliação incompleta':avg>=7?'Preparação satisfatéria':avg>=5?'Preparação em desenvolvimento':'Necessita de reforço',avg>=7)}</div><p>${graded.length} de ${sim.questionIds.length} respostas avaliadas.</p>${state.data.axes.map(axis=>{const a=graded.filter(x=>x.axisId===axis.id);return `<div class="chart-row row between"><span>${esc(axis.title)}</span><strong>${a.length?(a.reduce((sum,x)=>sum+x.score,0)/a.length).toFixed(1)+'/10':'Sem nota'}</strong></div>`;}).join('')}${attempts.map(a=>`<div class="discipline"><h3>${esc(state.data.questions.find(q=>q.id===a.questionId)?.text||'Pergunta registrada')}</h3><p>${esc(a.answer)}</p>${a.feedback?feedback(a):button('Avaliar resposta com IA','evaluate-attempt',`data-id="${a.id}"`)}</div>`).join('')}${button('Voltar às avaliações','close-simulation')}</div>`;
 }
 function library(){const docs=state.data.documents;return `${intro('FONTES QUE SUSTENTAM O ESTUDO','Sua biblioteca teológica.','Documentos autorizados, com páginas preservadas e processamento validado antes de fundamentarem respostas.')}<form id="search-form" class="row"><input name="q" required minlength="3" placeholder="Busque um conceito, uma doutrina ou uma passagem." aria-label="Busca na biblioteca" style="flex:1;min-width:220px"><button class="primary">Pesquisar</button></form><div id="search-results"></div><div class="section-head"><h2>Documentos</h2>${state.data.user.role==='admin'?button('Adicionar PDF','upload-document'):''}</div><div class="grid three">${docs.map(d=>`<section class="panel document-card"><img class="document-thumb" src="/api/documents/${d.id}/thumbnail" alt="Capa de ${esc(d.title)}" loading="lazy" onerror="this.remove()"><div class="eyebrow">${esc(d.category)}</div><h2 style="font-size:1.6rem">${esc(d.title)}</h2><p class="muted small">${esc(d.author||'Autor não informado')}${d.edition?' · '+esc(d.edition):''}</p><div class="row">${badge(statuses[d.status]||d.status,d.status==='validated')}${badge(d.indexStatus==='semantic_ready'?'Busca semântica':d.indexStatus==='text_ready'?'Busca textual':'Indexação pendente')}</div><p class="small muted">${d.pages||'-'} páginas · ${d.shared?'Compartilhado com contas autorizadas':'Documento privado'}</p>${button('Abrir documento','open-document',`data-id="${d.id}"`)}${button(state.data.favorites.some(f=>f.targetId===d.id)?'?':'?','favorite',`data-id="${d.id}" data-kind="document" aria-label="Alternar favorito" class="quiet"`)}</section>`).join('')||`<div class="panel" style="grid-column:1/-1">${empty('Uma biblioteca construída com cuidado','Carregue suas cópias autorizadas de Langston, dos documentos batistas e da Confissão de 1689. Nenhuma obra vem incluída automaticamente.')}</div>`}</div>`;}
-function sourceList(sources){return sources.map(s=>`<div class="source"><button class="link" data-action="open-source" data-id="${esc(s.documentId)}" data-page="${Number(s.page)}">${esc(s.document)} · p. ${Number(s.page)}${s.section?' · '+esc(s.section):''}</button><blockquote>${esc(s.text)}</blockquote></div>`).join('');}
+function sourceList(sources) {
+  return sources.map(source => {
+    const page = Number(source.page);
+    const label = esc(source.document)+' · p. '+page;
+    return '<section class="source"><strong>'+label+'</strong><blockquote>'+esc(source.text)+'</blockquote>'+
+      button('Conferir página citada','citation-page','class="link" aria-expanded="false" data-id="'+esc(source.documentId)+'" data-page="'+page+'"')+
+      '<div class="citation-context" hidden></div></section>';
+  }).join('');
+}
+async function toggleCitation(buttonElement) {
+  const region = buttonElement.nextElementSibling;
+  if (!region.hidden) {
+    region.hidden=true;
+    buttonElement.setAttribute('aria-expanded','false');
+    buttonElement.textContent='Conferir página citada';
+    return;
+  }
+  buttonElement.disabled=true;
+  buttonElement.textContent='Carregando página…';
+  try {
+    const query=new URLSearchParams({route:'library/source-page',documentId:buttonElement.dataset.id,page:buttonElement.dataset.page});
+    const result=await api('/api/actions?'+query);
+    region.innerHTML=result.fragments.map(fragment=>(fragment.section?'<h3>'+esc(fragment.section)+'</h3>':'')+'<p style="white-space:pre-line">'+esc(fragment.text)+'</p>').join('')||'<p>Página sem texto extraído.</p>';
+    region.hidden=false;
+    buttonElement.setAttribute('aria-expanded','true');
+    buttonElement.textContent='Recolher página';
+  } catch(error) {
+    buttonElement.textContent='Tentar abrir página novamente';
+    toast(error.message,true);
+  } finally {
+    buttonElement.disabled=false;
+  }
+}
 function preferenceForm(id='profile-form'){const d=state.data,p=d.profile,pref=d.preferences||{};return `<form id="${id}"><div class="form-grid"><label>Nome<input name="name" required value="${esc(p.name)}" maxlength="120"></label><label>Conhecimento teológico<select name="level">${['iniciante','básico','intermediário','avançado'].map(v=>`<option ${p.level===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Formação<select name="formation">${['Autodidata','Curso livre','Seminário','Graduação','Outra'].map(v=>`<option ${p.formation===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Tempo diário<select name="minutes">${[15,30,45,60,90].map(v=>`<option value="${v}" ${pref.minutes===v?'selected':''}>${v} minutos</option>`).join('')}</select></label><label>Objetivo<select name="objective">${['Preparação para concílio','Ordenação','Formação geral','Aperfeiçoamento ministerial'].map(v=>`<option ${p.objective===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Data prevista do concílio (opcional)<input name="councilDate" type="date" value="${esc(pref.councilDate||'')}"></label><fieldset class="full"><legend>Dias disponíveis na semana</legend><div class="day-picker">${['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map((v,i)=>`<label><input type="checkbox" name="days" value="${i}" ${(pref.days||[1,2,3,4,5]).includes(i)?'checked':''}>${v}</label>`).join('')}</div></fieldset><p class="small muted full">Tradição eclesiológica inicial: Batista. A autoavaliação será complementada pelo diagnóstico.</p></div><button class="primary">${id==='onboarding-form'?'Salvar e iniciar minha jornada':'Salvar preferências'}</button></form>`;}
 function onboarding(){return `${intro('UM PONTO DE PARTIDA PESSOAL','Como será sua preparação?','Sua rotina e seus objetivos ajudam o Teo a organizar uma jornada possível de sustentar.')}<section class="panel" style="max-width:850px">${preferenceForm('onboarding-form')}</section>`;}
 function profile(){const d=state.data;return `${intro('APRENDIZAGEM COM PROPÓSITO','Seu perfil e sua rotina.','Ajuste seu ritmo, preserve suas reflexões e mantenha o controle dos seus dados.')}<div class="grid"><section class="panel"><h2>Preferências de estudo</h2>${preferenceForm()}</section><section><div class="panel"><h2>Minha Jornada Ministerial</h2><p class="muted">Seu testemunho, chamado pastoral e experiências, em uma área privada.</p>${button('Abrir minha jornada','navigate','data-route="journey"',true)}</div><div class="panel" style="margin-top:20px"><h2>Conta e privacidade</h2><p class="muted">${esc(d.user.email)}</p><p class="small">A jornada ministerial e as credenciais de IA são criptografadas no servidor. Não inclua dados de terceiros sem necessidade.</p><div class="row">${button('Exportar meus registros','export')}${button('Sair da conta','logout')}${d.user.role==='admin'?button('Administração','navigate','data-route="admin"'):''}</div><hr class="divider">${button('Excluir minha conta','delete-account','class="danger"')}<p class="small muted">A exclusão remove seus registros privados e documentos. Backups externos precisam ser tratados pelo operador.</p></div></section></div>`;}
@@ -186,6 +218,7 @@ document.addEventListener('click',async event=>{
     }
     if(action==='guided-reviews'){state.assessmentTab='reviews';state.route='assessments';render();window.scrollTo(0,0);return;}
     if(action==='close-modal' && $('#guided-text'))window.speechSynthesis?.cancel();
+    if(action==='citation-page') return await toggleCitation(el);
     if(action==='retry')return init();
     if(action==='auth-mode')return renderAuth(state.auth,el.dataset.mode);
     if(action==='theme'){document.body.classList.toggle('dark');localStorage.setItem('teo-theme',document.body.classList.contains('dark')?'dark':'light');if(state.data)render();return;}

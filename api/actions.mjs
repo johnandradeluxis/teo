@@ -26,7 +26,7 @@ const guidedReading = handler(async (req, res) => {
   if (input.mode === 'reread') {
     const page = Number(input.page);
     if (!Number.isSafeInteger(page) || page < 1 || page > last) fail('Página indisponível.');
-    const {rows} = await db("SELECT payload FROM document_chunks WHERE payload->>'documentId'=$1 AND payload->>'page'=$2 ORDER BY created_at,id",[doc.id,String(page)]);
+    const {rows} = await db("SELECT payload FROM document_chunks WHERE payload->>'documentId'=$1 AND payload->>'page'=$2 ORDER BY (payload->>'offset')::int,id",[doc.id,String(page)]);
     if (!rows.length) fail('Extração indisponível.',404);
     return json(res,200,{page,text:rows.map(r=>r.payload.text).join('\n\n'),section:rows[0].payload.section});
   }
@@ -34,7 +34,7 @@ const guidedReading = handler(async (req, res) => {
     FROM document_chunks WHERE payload->>'documentId'=$1 AND (payload->>'page')::int = (
       SELECT min((payload->>'page')::int) FROM document_chunks
       WHERE payload->>'documentId'=$1 AND (payload->>'page')::int>$2 AND length(trim(payload->>'text'))>0)
-    ORDER BY created_at, id`, [doc.id,last]);
+    ORDER BY (payload->>'offset')::int, id`, [doc.id,Math.max(last,(Number(doc.guidedStartPage)||1)-1)]);
   if (!rows.length) return json(res,200,{finished:true});
   const page = rows[0].page;
   if (input.complete) {
@@ -101,7 +101,7 @@ const sourcePage = handler(async (req,res) => {
     WHERE d.id=$1 AND c.payload->>'page'=$2
       AND d.payload->>'status'='validated' AND d.payload->>'licenseConfirmed'='true'
       AND (d.user_id=$3 OR d.payload->>'shared'='true')
-    ORDER BY c.created_at,c.id`,[documentId,String(page),user.id]);
+    ORDER BY (c.payload->>'offset')::int,c.id`,[documentId,String(page),user.id]);
   if (!rows.length) fail('Página indisponível para esta conta.',404);
   json(res,200,{title:rows[0].title,page,fragments:rows.filter(row=>row.text).map(({section,text})=>({section,text}))});
 });

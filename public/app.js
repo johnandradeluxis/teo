@@ -88,7 +88,7 @@ function recallQueue(d) {
 async function guidedRecall(id,page) {
   const source=state.data.documents.find(d=>d.id===id);
   const passage=await api('/api/actions?route=study/guided',{method:'POST',data:{mode:'reread',documentId:id,page}});
-  modal('Fixação da leitura','<p>'+esc(source.title)+' · p. '+esc(page)+'</p><label>Qual é a ideia central desta página e como você a explicaria a uma banca?<textarea id="guided-answer" maxlength="4000" required></textarea></label><details><summary>Conferir a leitura antes de se avaliar</summary><p style="white-space:pre-line">'+esc(passage.text)+'</p>'+scriptureLinks(passage.text)+'</details><p>Como foi sua resposta?</p><div class="row">'+['revisit','remembered'].map((result,i)=>button(i?'Consegui explicar':'Preciso revisar','record-recall','data-id="'+esc(id)+'" data-page="'+page+'" data-result="'+result+'"')).join('')+'</div>');
+  modal('Fixação da leitura','<p>'+esc(source.title)+' · p. '+esc(page)+'</p><label>Qual é a ideia central desta página e como você a explicaria a uma banca?<textarea id="guided-answer" maxlength="4000" required></textarea></label><details><summary>Conferir a leitura antes de se avaliar</summary><p style="white-space:pre-line">'+esc(passage.text)+'</p>'+scriptureLinks(passage.text)+'</details><p>Como foi sua resposta?</p><div class="row">'+['revisit','remembered'].map((result,i)=>button(i?'Consegui explicar':'Preciso revisar','record-recall','data-id="'+esc(id)+'" data-page="'+page+'" data-result="'+result+'"')).join('')+'</div><div class="row">'+button('Continuar leitura e revisar depois','guided-open','data-id="'+esc(id)+'"')+'</div>');
 }
 function dailyGuidePanel(d) {
   if (!d.dailyGuide) return '';

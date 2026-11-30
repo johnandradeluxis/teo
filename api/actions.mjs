@@ -88,7 +88,26 @@ const assistant = handler(async (req,res)=>{
     ORDER BY ts_rank_cd(to_tsvector('portuguese',c.payload->>'text'),query.q) DESC,c.id LIMIT 3`,[user.id,terms.join(' ')]) : {rows:[]};
   json(res,200,{answer:rows.length?'Consulta à biblioteca. Estes trechos contêm os termos da sua pergunta. Confira cada passagem em seu contexto.':'Não encontrei respaldo suficiente nos documentos validados. Tente uma expressão mais específica.',sources:rows});
 });
+const sourcePage = handler(async (req,res) => {
+  if (req.method !== 'GET') return json(res,405,{error:'Use GET.'});
+  const user = await session(req);
+  const documentId = String(req.query.documentId || '');
+  const page = Number(req.query.page);
+  if (!documentId || documentId.length > 200 || !Number.isSafeInteger(page) || page < 1) {
+    fail('Referência de página inválida.',400);
+  }
+  const {rows} = await db(`SELECT d.payload->>'title' AS title,c.payload->>'section' AS section,c.payload->>'text' AS text
+    FROM documents d JOIN document_chunks c ON c.payload->>'documentId'=d.id
+    WHERE d.id=$1 AND c.payload->>'page'=$2
+      AND d.payload->>'status'='validated' AND d.payload->>'licenseConfirmed'='true'
+      AND (d.user_id=$3 OR d.payload->>'shared'='true')
+    ORDER BY c.created_at,c.id`,[documentId,String(page),user.id]);
+  if (!rows.length) fail('Página indisponível para esta conta.',404);
+  json(res,200,{title:rows[0].title,page,fragments:rows.filter(row=>row.text).map(({section,text})=>({section,text}))});
+});
+
 const routes={
+  'library/source-page':sourcePage,
   assistant,
   'study/guided':guidedReading,
   'study/start':studyStart,'study/heartbeat':studyHeartbeat,'study/complete':studyComplete,

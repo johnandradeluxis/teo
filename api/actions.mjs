@@ -1,3 +1,14 @@
+function joinPageFragments(rows){
+  let text='',end=0;
+  for(const row of rows){
+    const part=row.text||'';
+    const start=Number(row.offset);
+    if(row.offset==null || !Number.isFinite(start)){text+=(text?'\n\n':'')+part;continue;}
+    text+=(start>end?'\n\n':'')+part.slice(Math.max(0,end-start));
+    end=Math.max(end,start+part.length);
+  }
+  return text;
+}
 import {body, db, fail, handler, hash, json, mutation, one, session, upsert} from './_lib.mjs';
 
 const guidedReading = handler(async (req, res) => {
@@ -28,9 +39,9 @@ const guidedReading = handler(async (req, res) => {
     if (!Number.isSafeInteger(page) || page < 1 || page > last) fail('Página indisponível.');
     const {rows} = await db("SELECT payload FROM document_chunks WHERE payload->>'documentId'=$1 AND payload->>'page'=$2 ORDER BY (payload->>'offset')::int,id",[doc.id,String(page)]);
     if (!rows.length) fail('Extração indisponível.',404);
-    return json(res,200,{page,text:rows.map(r=>r.payload.text).join('\n\n'),section:rows[0].payload.section});
+    return json(res,200,{page,text:joinPageFragments(rows.map(r=>r.payload)),section:rows[0].payload.section});
   }
-  const {rows} = await db(`SELECT (payload->>'page')::int AS page, payload->>'section' AS section, payload->>'text' AS text
+  const {rows} = await db(`SELECT (payload->>'page')::int AS page, payload->>'section' AS section, payload->>'offset' AS offset, payload->>'text' AS text
     FROM document_chunks WHERE payload->>'documentId'=$1 AND (payload->>'page')::int = (
       SELECT min((payload->>'page')::int) FROM document_chunks
       WHERE payload->>'documentId'=$1 AND (payload->>'page')::int>$2 AND length(trim(payload->>'text'))>0)
@@ -56,7 +67,7 @@ const guidedReading = handler(async (req, res) => {
     ON CONFLICT(id) DO NOTHING`,[key,user.id,JSON.stringify(bookmark),stamp,JSON.stringify(entries)]);
     return json(res,200,{saved:true,page});
   }
-  return json(res,200,{page,section:rows[0].section,text:rows.map(row=>row.text).filter(Boolean).join('\n\n')});
+  return json(res,200,{page,section:rows[0].section,text:joinPageFragments(rows)});
 });
 import studyStart from '../server/actions/study-start.mjs';
 import studyHeartbeat from '../server/actions/study-heartbeat.mjs';
@@ -96,14 +107,14 @@ const sourcePage = handler(async (req,res) => {
   if (!documentId || documentId.length > 200 || !Number.isSafeInteger(page) || page < 1) {
     fail('Referência de página inválida.',400);
   }
-  const {rows} = await db(`SELECT d.payload->>'title' AS title,c.payload->>'section' AS section,c.payload->>'text' AS text
+  const {rows} = await db(`SELECT d.payload->>'title' AS title,c.payload->>'section' AS section,c.payload->>'offset' AS offset,c.payload->>'text' AS text
     FROM documents d JOIN document_chunks c ON c.payload->>'documentId'=d.id
     WHERE d.id=$1 AND c.payload->>'page'=$2
       AND d.payload->>'status'='validated' AND d.payload->>'licenseConfirmed'='true'
       AND (d.user_id=$3 OR d.payload->>'shared'='true')
     ORDER BY (c.payload->>'offset')::int,c.id`,[documentId,String(page),user.id]);
   if (!rows.length) fail('Página indisponível para esta conta.',404);
-  json(res,200,{title:rows[0].title,page,fragments:rows.filter(row=>row.text).map(({section,text})=>({section,text}))});
+  json(res,200,{title:rows[0].title,page,fragments:[{section:rows[0].section,text:joinPageFragments(rows)}]});
 });
 
 const routes={

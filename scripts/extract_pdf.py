@@ -16,4 +16,4 @@ for i, page in enumerate(doc):
         except Exception:
             warnings.append(f'Página {i+1}: sem texto; OCR não disponível ou falhou.')
     pages.append({'page': i+1, 'text': text, 'section': None})
-print(json.dumps({'pages': pages, 'warnings': warnings}, ensure_ascii=False))
+print(json.dumps({'pages': pages, 'warnings': warnings}, ensure_ascii=True))
